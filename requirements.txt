@@ -1,0 +1,9 @@
+opencv-python
+numpy
+Pillow
+pytesseract
+python-docx
+PyPDF2
+pdf2image
+Flask
+gunicorn

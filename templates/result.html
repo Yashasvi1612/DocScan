@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Scan Result</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/mini.css/3.0.1/mini-default.min.css">
+  <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+<body>
+<header>
+  <h1>Result</h1>
+</header>
+<main>
+  {% if img %}
+    <div class="result-card">
+      <h2>Scanned Image</h2>
+      <img src="/{{ img }}" alt="scanned image" style="max-width:100%;height:auto;border-radius:8px;">
+    </div>
+  {% endif %}
+  {% if text %}
+    <div class="result-card">
+      <h2>OCR Text</h2>
+      <pre>{{ text }}</pre>
+      {% if txt_file %}
+        <p><a href="/outputs/{{ txt_file }}" download style="color:var(--button-bg);">Download text file</a></p>
+      {% endif %}
+    </div>
+  {% endif %}
+  <p><a href="/">Scan another file</a></p>
+</main>
+<footer>
+  <p>DocScan Web</p>
+</footer>
+</body>
+</html>

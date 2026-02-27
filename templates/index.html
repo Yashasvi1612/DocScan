@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>DocScan Web</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/mini.css/3.0.1/mini-default.min.css">
+  <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+<body>
+<header>
+  <h1>DocScan</h1>
+  <p>Upload an image, PDF or DOCX to scan and run OCR.</p>
+</header>
+<main style="display:flex;flex-direction:column;align-items:center;">
+  <div id="theme-toggle" style="position:absolute;top:1em;right:1em;">
+    <label style="cursor:pointer;">
+      <input type="checkbox" id="toggle-checkbox">
+      🌙/☀
+    </label>
+  </div>
+  <form id="scan-form" action="" method="post" enctype="multipart/form-data" style="display:flex;flex-direction:column;align-items:center;gap:1em;background:var(--card-bg);padding:2em;border-radius:12px;max-width:500px;width:100%;">
+    <label for="file" style="cursor:pointer;">
+      <input id="file" type="file" name="file" accept="image/*,.pdf,.docx" style="display:none;">
+      <span id="file-label" style="padding:0.6em 1.2em;border:2px dashed var(--button-bg);border-radius:25px;">Click to select a file</span>
+    </label>
+    <canvas id="preview-canvas" style="max-width:100%;display:none;border:1px solid #ccc;border-radius:8px;"></canvas>
+    <div id="edit-controls" style="display:none;gap:0.5em;">
+      <button type="button" id="rotate-left">⟲ Rotate</button>
+      <button type="button" id="rotate-right">⟳ Rotate</button>
+      <button type="button" id="crop-btn">Crop</button>
+      <button type="button" id="reset-btn">Reset</button>
+    </div>
+    <button type="submit">Upload &amp; Scan</button>
+  </form>
+  {% with messages = get_flashed_messages() %}
+    {% if messages %}
+      <ul class="messages" style="margin-top:1em; color:#c62828;">
+        {% for msg in messages %}
+          <li>{{ msg }}</li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+  {% endwith %}
+</main>
+
+<!-- spinner overlay -->
+<div id="spinner-overlay">
+  <div class="spinner"></div>
+</div>
+
+<script>
+// theme toggle
+const toggle = document.getElementById('toggle-checkbox');
+// restore preference
+if (localStorage.getItem('dark-mode') === 'true') {
+    document.body.classList.add('dark-mode');
+    toggle.checked = true;
+}
+toggle.addEventListener('change', () => {
+    document.body.classList.toggle('dark-mode', toggle.checked);
+    localStorage.setItem('dark-mode', toggle.checked);
+});
+
+// image preview and editing
+const fileInput = document.getElementById('file');
+const fileLabel = document.getElementById('file-label');
+const canvas = document.getElementById('preview-canvas');
+const ctx = canvas.getContext('2d');
+let img = new Image();
+let rotation = 0;
+let originalData = null;
+let cropping = false;
+let cropStart = {};
+let cropRect = {};
+
+function drawImage() {
+    const w = img.width;
+    const h = img.height;
+    const angle = rotation % 360;
+    // set canvas size appropriately
+    if (angle === 90 || angle === 270) {
+        canvas.width = h;
+        canvas.height = w;
+    } else {
+        canvas.width = w;
+        canvas.height = h;
+    }
+    ctx.save();
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    ctx.translate(canvas.width/2, canvas.height/2);
+    ctx.rotate(angle * Math.PI/180);
+    ctx.drawImage(img, -w/2, -h/2);
+    ctx.restore();
+}
+
+fileInput.addEventListener('change', e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    fileLabel.textContent = file.name;
+    // only preview if it's an image type
+    if (file.type.startsWith('image/')) {
+        const reader = new FileReader();
+        reader.onload = ev => {
+            img = new Image();
+            img.onload = () => {
+                rotation = 0;
+                drawImage();
+                originalData = ctx.getImageData(0,0,canvas.width,canvas.height);
+                canvas.style.display = 'block';
+                document.getElementById('edit-controls').style.display='flex';
+            };
+            img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+    } else {
+        // no preview for non-image; hide canvas and controls
+        canvas.style.display = 'none';
+        document.getElementById('edit-controls').style.display='none';
+    }
+});
+
+document.getElementById('rotate-left').addEventListener('click', () => {rotation -= 90; drawImage();});
+document.getElementById('rotate-right').addEventListener('click', () => {rotation += 90; drawImage();});
+document.getElementById('reset-btn').addEventListener('click', () => {
+    if (originalData) {
+        canvas.width = originalData.width;
+        canvas.height = originalData.height;
+        ctx.putImageData(originalData,0,0);
+        rotation = 0;
+    }
+});
+
+document.getElementById('crop-btn').addEventListener('click', () => {
+    cropping = !cropping;
+    canvas.style.cursor = cropping ? 'crosshair' : 'default';
+});
+
+canvas.addEventListener('mousedown', e => {
+    if (!cropping) return;
+    const rect = canvas.getBoundingClientRect();
+    cropStart.x = e.clientX - rect.left;
+    cropStart.y = e.clientY - rect.top;
+});
+canvas.addEventListener('mouseup', e => {
+    if (!cropping) return;
+    const rect = canvas.getBoundingClientRect();
+    cropRect.x = Math.min(cropStart.x, e.clientX - rect.left);
+    cropRect.y = Math.min(cropStart.y, e.clientY - rect.top);
+    cropRect.w = Math.abs(e.clientX - rect.left - cropStart.x);
+    cropRect.h = Math.abs(e.clientY - rect.top - cropStart.y);
+    if (cropRect.w && cropRect.h) {
+        const data = ctx.getImageData(cropRect.x, cropRect.y, cropRect.w, cropRect.h);
+        canvas.width = cropRect.w;
+        canvas.height = cropRect.h;
+        ctx.putImageData(data,0,0);
+        originalData = ctx.getImageData(0,0,canvas.width,canvas.height);
+    }
+    cropping = false;
+    canvas.style.cursor='default';
+});
+
+// intercept form submit to send canvas content if available
+const form = document.getElementById('scan-form');
+form.addEventListener('submit', e => {
+    e.preventDefault();
+    document.getElementById('spinner-overlay').style.display = 'flex';
+    const formData = new FormData();
+    if (canvas.style.display === 'block') {
+        canvas.toBlob(blob => {
+            const fname = fileInput.files[0] ? fileInput.files[0].name : 'upload.png';
+            formData.append('file', blob, fname);
+            send(formData);
+        });
+    } else {
+        // no preview, send original
+        formData.append('file', fileInput.files[0]);
+        send(formData);
+    }
+});
+
+function send(fd) {
+    fetch('/', {method:'POST', body:fd})
+        .then(r => r.text())
+        .then(html => { document.open(); document.write(html); document.close(); })
+        .catch(err => { console.error(err); window.location.reload(); });
+}
+</script>
+
+<!-- spinner overlay -->
+<div id="spinner-overlay">
+  <div class="spinner"></div>
+</div>
+<footer>
+  <p>Powered by DocScan</p>
+</footer>
+</body>
+</html>
